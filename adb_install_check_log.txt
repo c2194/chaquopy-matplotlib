@@ -1,0 +1,7 @@
+﻿APK exists: True
+ADB exists: True
+device
+--- devices ---
+List of devices attached
+a6544ae74230ab0f       device product:rk3568_r model:rk3568_r device:rk3568_r transport_id:1
+

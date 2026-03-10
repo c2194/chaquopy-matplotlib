@@ -1,0 +1,873 @@
+border: 2px solid rgba(255, 255, 255, .08);
+    background: rgba(0, 0, 0, .1);
+    border: 2px solid rgba(255, 255, 255, .08);
+    background: rgba(0, 0, 0, .1);
+    <!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>相册</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #000;
+      min-height: 100vh;
+    }
+
+    /* ── 顶栏 ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      background: #111;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .back-btn {
+      font-size: 20px;
+      cursor: pointer;
+      color: #fff;
+      line-height: 1;
+      padding: 4px 6px;
+      border-radius: 8px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .back-btn:active { background: #333; }
+    .topbar-title {
+      font-family: -apple-system, "PingFang SC", sans-serif;
+      font-size: 17px;
+      font-weight: 600;
+      color: #fff;
+    }
+    .topbar-count {
+      margin-left: auto;
+      font-family: -apple-system, "PingFang SC", sans-serif;
+      font-size: 13px;
+      color: #888;
+    }
+
+    /* ── 缩略图网格 ── */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 2px;
+    }
+
+    .thumb-wrap {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      overflow: hidden;
+      background: #1a1a1a;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      border-radius: 8px;
+    }
+    .thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: opacity .2s;
+      opacity: 0;
+    }
+    .thumb-wrap img.loaded { opacity: 1; }
+    .thumb-wrap:active img { opacity: .7; }
+    /* 选中状态 */
+    .thumb-wrap.selected img { opacity: .55; }
+    .thumb-wrap.selected::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 3px solid #007AFF;
+      border-radius: 8px;
+      pointer-events: none;
+      z-index: 2;
+    }
+    /* 右上角多选圆圈 —— 始终可见 */
+    .thumb-check {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,.08);
+      background: rgba(0,0,0,.1);
+      z-index: 3;
+      pointer-events: auto;
+      opacity: 1;
+      transition: background .15s, border-color .15s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .thumb-wrap.selected .thumb-check {
+      background: #007AFF;
+      border-color: #007AFF;
+    }
+    .thumb-wrap.selected .thumb-check::after {
+      content: '';
+      position: absolute;
+      left: 5px;
+      top: 2px;
+      width: 6px;
+      height: 10px;
+      border: 2px solid #fff;
+      border-top: none;
+      border-left: none;
+      transform: rotate(45deg);
+    }
+    /* 底部多选功能条 */
+    .action-bar {
+      display: none;
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: 64px;
+      background: #1c1c1e;
+      border-top: 1px solid #333;
+      z-index: 50;
+      align-items: center;
+      justify-content: space-around;
+    }
+    .action-bar.visible { display: flex; }
+    .action-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      color: #fff;
+      font-family: -apple-system, "PingFang SC", sans-serif;
+      font-size: 11px;
+      cursor: pointer;
+      padding: 8px 16px;
+      border-radius: 8px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .action-btn:active { background: rgba(255,255,255,.1); }
+    .action-btn.danger { color: #FF3B30; }
+    .action-btn svg { width: 22px; height: 22px; }
+    .action-btn.disabled { opacity: .35; pointer-events: none; }
+    /* 确认弹窗 */
+    .confirm-mask {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.6);
+      z-index: 200;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .confirm-mask.open { display: flex; }
+    .confirm-sheet {
+      background: #1c1c1e;
+      border-radius: 16px 16px 0 0;
+      width: 100%;
+      padding: 24px 20px 40px;
+      font-family: -apple-system, "PingFang SC", sans-serif;
+    }
+    .confirm-sheet h3 {
+      color: #fff;
+      font-size: 17px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .confirm-sheet p {
+      color: #999;
+      font-size: 14px;
+      margin-bottom: 20px;
+    }
+    .confirm-btns { display: flex; gap: 12px; }
+    .confirm-btns button {
+      flex: 1;
+      height: 48px;
+      border: none;
+      border-radius: 10px;
+      font-family: -apple-system, "PingFang SC", sans-serif;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .btn-cancel { background: #2c2c2e; color: #fff; }
+    .btn-confirm-del { background: #FF3B30; color: #fff; font-weight: 600; }
+    /* 密码输入行 */
+    .password-row {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+    .password-row.visible { display: flex; }
+    .password-row label {
+      color: #aaa;
+      font-size: 13px;
+    }
+    .password-row input {
+      background: #2c2c2e;
+      border: 1px solid #444;
+      border-radius: 8px;
+      color: #fff;
+      font-size: 16px;
+      padding: 10px 12px;
+      outline: none;
+      width: 100%;
+    }
+    .password-row input:focus { border-color: #007AFF; }
+    .password-row .pw-err {
+      color: #FF3B30;
+      font-size: 12px;
+      display: none;
+    }
+    .password-row .pw-err.visible { display: block; }
+
+    /* 骨架占位 */
+    .skeleton {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, #1a1a1a 25%, #2a2a2a 50%, #1a1a1a 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.2s infinite;
+    }
+    @keyframes shimmer {
+      0%   { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    /* ── 加载更多 ── */
+    .load-more {
+      text-align: center;
+      padding: 20px;
+      font-family: -apple-system, "PingFang SC", sans-serif;
+      font-size: 13px;
+      color: #555;
+    }
+
+    /* ── 空状态 ── */
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 60vh;
+      gap: 12px;
+      font-family: -apple-system, "PingFang SC", sans-serif;
+      color: #555;
+      font-size: 14px;
+    }
+    .empty-icon { font-size: 48px; }
+
+    /* ── 全屏预览 ── */
+    .viewer {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 100;
+      overflow: hidden;
+    }
+    .viewer.open { display: block; }
+    .viewer-container {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .viewer-container img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      transform-origin: center center;
+      will-change: transform;
+      user-select: none;
+      -webkit-user-drag: none;
+      pointer-events: none;
+      border-radius: 12px;
+    }
+    .viewer-close {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      color: #fff;
+      font-size: 28px;
+      cursor: pointer;
+      line-height: 1;
+      z-index: 101;
+      padding: 4px 8px;
+      border-radius: 8px;
+    }
+    .viewer-close:active { background: rgba(255,255,255,.15); }
+    .viewer-download {
+      position: absolute;
+      bottom: 24px;
+      right: 20px;
+      z-index: 101;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.15);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    .viewer-download:active { background: rgba(255,255,255,.3); }
+    .viewer-download svg { width: 24px; height: 24px; fill: #fff; }
+    .viewer-loading {
+      position: absolute;
+      color: #888;
+      font-family: sans-serif;
+      font-size: 13px;
+      z-index: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="back-btn" onclick="history.back()">&#8592;</div>
+    <span class="topbar-title">相册</span>
+    <span class="topbar-count" id="count"></span>
+  </header>
+
+  <div class="grid" id="grid"></div>
+  <div class="load-more" id="loadMore"></div>
+  <div style="height:64px" id="actionBarSpacer" style="display:none"></div>
+  <div class="empty" id="empty" style="display:none">
+    <span class="empty-icon">🖼️</span>
+    <span>暂无图片</span>
+    <span style="font-size:12px;color:#444">请确认已授予存储权限</span>
+  </div>
+
+  <!-- 底部多选功能条 -->
+  <div class="action-bar" id="actionBar">
+    <div class="action-btn danger" id="btnDelete">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 3h6l1 1h4v2H4V4h4L9 3zm-3 4h12l-1 14H7L6 7zm4 2v10h1V9h-1zm4 0v10h1V9h-1z"/></svg>
+      <span id="btnDeleteLabel">删除</span>
+    </div>
+    <div class="action-btn disabled">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 16c-.8 0-1.5.3-2 .8l-7.1-4.1c.1-.2.1-.5.1-.7s0-.5-.1-.7L16 7.2c.5.5 1.2.8 2 .8 1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3c0 .2 0 .5.1.7L8 9.8C7.5 9.3 6.8 9 6 9c-1.7 0-3 1.3-3 3s1.3 3 3 3c.8 0 1.5-.3 2-.8l7.1 4.1c-.1.2-.1.4-.1.7 0 1.6 1.3 2.9 2.9 2.9 1.6 0 2.9-1.3 2.9-2.9S19.6 16 18 16z"/></svg>
+      <span>共享</span>
+    </div>
+    <div class="action-btn disabled">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 21l21-9-21-9v7l15 2-15 2v7z"/></svg>
+      <span>发送</span>
+    </div>
+  </div>
+
+  <!-- 删除确认弹窗 -->
+  <div class="confirm-mask" id="confirmMask">
+    <div class="confirm-sheet" id="confirmSheet">
+      <h3>删除照片</h3>
+      <p id="confirmMsg">确定要删除所选的照片吗？此操作不可恢复。</p>
+      <div class="password-row" id="passwordRow">
+        <label>请输入操作密码</label>
+        <input type="password" id="pwInput" placeholder="密码" autocomplete="off" />
+        <span class="pw-err" id="pwErr">密码错误，请重新输入</span>
+      </div>
+      <div class="confirm-btns">
+        <button class="btn-cancel" id="btnCancel">取消</button>
+        <button class="btn-confirm-del" id="btnConfirmDel">删除</button>
+      </div>
+    </div>
+  </div>
+  <div class="viewer" id="viewer">
+    <div class="viewer-close" onclick="closeViewer()">✕</div>
+    <a class="viewer-download" id="viewerDownload" download title="下载原图">
+      <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5v-2z"/>
+      </svg>
+    </a>
+    <span class="viewer-loading" id="viewerLoading">加载中…</span>
+    <div class="viewer-container" id="viewerContainer">
+      <img id="viewerImg" src="" alt="" onload="onViewerLoad()" onerror="onViewerLoad()" />
+    </div>
+  </div>
+
+<script>
+const BATCH_FIRST = 3;    // 首屏只取 3 张，快速首帧
+const BATCH_REST  = 30;   // 后续每批 30 张，减少 round-trip
+const PAGE_SIZE   = 100;  // 每页上限
+
+let offset          = 0;   // 全局偏移
+let loadedInPage    = 0;   // 当前页已加载数
+let isFirstBatch    = true;
+let hasMore         = true;
+let loading         = false;
+
+const grid     = document.getElementById("grid");
+const loadMore = document.getElementById("loadMore");
+const countEl  = document.getElementById("count");
+const emptyEl  = document.getElementById("empty");
+
+// 拉取一批（3张），完成后决定是否继续连续拉取
+async function fetchBatch() {
+  if (loading || !hasMore) return;
+  loading = true;
+
+  try {
+    const batch = isFirstBatch ? BATCH_FIRST : BATCH_REST;
+    isFirstBatch = false;
+    const resp = await fetch(`/api/gallery?limit=${batch}&offset=${offset}`);
+    const data = await resp.json();
+
+    if (!data.ok) {
+      loadMore.textContent = "加载失败：" + (data.error || "未知错误");
+      loading = false;
+      return;
+    }
+
+    hasMore = data.has_more;
+    offset        += data.images.length;
+    loadedInPage  += data.images.length;
+
+    if (offset === data.images.length && data.images.length === 0) {
+      // 完全空
+      emptyEl.style.display = "flex";
+      loadMore.textContent = "";
+      loading = false;
+      return;
+    }
+
+    data.images.forEach(addThumb);
+    countEl.textContent = hasMore ? `已加载 ${offset}+ 张` : `共 ${offset} 张`;
+    loading = false;
+
+    if (!hasMore) {
+      loadMore.textContent = "已加载全部";
+      return;
+    }
+
+    if (loadedInPage < PAGE_SIZE) {
+      // 当前页未满 100，立刻继续拉下一批
+      setTimeout(fetchBatch, 0);
+    } else {
+      // 满 100 张，本页完成
+      loadedInPage = 0;
+      loadMore.textContent = "";
+      // 如果还有更多图片，自动继续加载下一页（不等待滚动）
+      if (hasMore) {
+        setTimeout(fetchBatch, 0);
+      }
+    }
+  } catch (e) {
+    loadMore.textContent = "网络错误：" + e;
+    loading = false;
+  }
+}
+
+function addThumb(img) {
+  const wrap = document.createElement("div");
+  wrap.className = "thumb-wrap";
+  wrap.dataset.path = img.path;
+
+  const skel = document.createElement("div");
+  skel.className = "skeleton";
+
+  const el = document.createElement("img");
+  el.dataset.src = `/thumb?path=${encodeURIComponent(img.path)}`;
+  el.alt = "";
+  el.addEventListener("load",  () => { el.classList.add("loaded"); skel.remove(); });
+  el.addEventListener("error", () => { skel.remove(); });
+
+  // 多选标记圈 —— 始终可见，点击切换选中
+  const check = document.createElement("div");
+  check.className = "thumb-check";
+  check.addEventListener("click", e => {
+    e.stopPropagation();
+    toggleSelect(wrap);
+  });
+
+  // 点击图片主体 → 打开预览
+  wrap.addEventListener("click", () => {
+    openViewer(img.path);
+  });
+
+  wrap.appendChild(skel);
+  wrap.appendChild(el);
+  wrap.appendChild(check);
+  grid.appendChild(wrap);
+
+  lazyObserver.observe(el);
+}
+
+// ── 多选逻辑 ──
+const selectedPaths = new Set();
+
+function toggleSelect(wrap) {
+  const path = wrap.dataset.path;
+  if (!path) return;
+  if (wrap.classList.contains("selected")) {
+    wrap.classList.remove("selected");
+    selectedPaths.delete(path);
+  } else {
+    wrap.classList.add("selected");
+    selectedPaths.add(path);
+  }
+  updateActionBar();
+}
+
+function updateActionBar() {
+  const bar = document.getElementById("actionBar");
+  const label = document.getElementById("btnDeleteLabel");
+  const spacer = document.getElementById("actionBarSpacer");
+  const n = selectedPaths.size;
+  if (n > 0) {
+    bar.classList.add("visible");
+    spacer.style.display = "block";
+    label.textContent = `删除 (${n})`;
+  } else {
+    bar.classList.remove("visible");
+    spacer.style.display = "none";
+    label.textContent = "删除";
+  }
+}
+
+// ── 标记单张图片为已删除（供 SSE 实时推送调用） ──
+function markDeleted(path) {
+  document.querySelectorAll(".thumb-wrap").forEach(wrap => {
+    if (wrap.dataset.path === path && wrap.style.pointerEvents !== "none") {
+      wrap.classList.remove("selected");
+      wrap.innerHTML = "";
+      wrap.style.background = "#000";
+      wrap.style.pointerEvents = "none";
+      selectedPaths.delete(path);
+    }
+  });
+  updateActionBar();
+}
+
+function onDeleteClick() {
+  if (selectedPaths.size === 0) return;
+  const n = selectedPaths.size;
+  document.getElementById("confirmMsg").textContent =
+    `确定要删除 ${n} 张照片？此操作不可恢复。`;
+  // 非本机访问时显示密码输入框
+  const isLocal = (location.hostname === "127.0.0.1" || location.hostname === "::1" || location.hostname === "localhost");
+  const pwRow = document.getElementById("passwordRow");
+  const pwInput = document.getElementById("pwInput");
+  const pwErr = document.getElementById("pwErr");
+  if (isLocal) {
+    pwRow.classList.remove("visible");
+  } else {
+    pwRow.classList.add("visible");
+    pwInput.value = "";
+    pwErr.classList.remove("visible");
+  }
+  document.getElementById("confirmMask").classList.add("open");
+  if (!isLocal) setTimeout(() => pwInput.focus(), 100);
+}
+
+function closeConfirm() {
+  document.getElementById("confirmMask").classList.remove("open");
+}
+function onMaskClick(e) {
+  if (e.target === e.currentTarget) closeConfirm();
+}
+
+async function doDelete() {
+  const isLocal = (location.hostname === "127.0.0.1" || location.hostname === "::1" || location.hostname === "localhost");
+  const pwInput = document.getElementById("pwInput");
+  const pwErr = document.getElementById("pwErr");
+  const paths = [...selectedPaths];
+  const body = { paths };
+  if (!isLocal) {
+    const pw = pwInput.value;
+    if (!pw) { pwErr.textContent = "请输入密码"; pwErr.classList.add("visible"); return; }
+    body.password = pw;
+  }
+  closeConfirm();
+
+  // ── 乐观更新：立即变黑，不等服务器 ──
+  // 保存每个 wrap 的原始内容，以便失败时恢复
+  const snapshots = new Map();
+  document.querySelectorAll(".thumb-wrap").forEach(wrap => {
+    if (selectedPaths.has(wrap.dataset.path)) {
+      snapshots.set(wrap.dataset.path, {
+        wrap,
+        html: wrap.innerHTML,
+        bg: wrap.style.background,
+        pe: wrap.style.pointerEvents
+      });
+      wrap.classList.remove("selected");
+      wrap.innerHTML = "";
+      wrap.style.background = "#000";
+      wrap.style.pointerEvents = "none";
+    }
+  });
+  selectedPaths.clear();
+  updateActionBar();
+
+  // ── 后台发请求 ──
+  try {
+    const resp = await fetch("/api/gallery/delete", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+
+    if (resp.status === 403) {
+      const errData = await resp.json().catch(() => ({}));
+      // 恢复所有图片
+      snapshots.forEach(s => {
+        s.wrap.innerHTML = s.html;
+        s.wrap.style.background = s.bg;
+        s.wrap.style.pointerEvents = s.pe;
+      });
+      paths.forEach(p => selectedPaths.add(p));
+      updateActionBar();
+      if (errData.error === "needs_manage_storage_permission") {
+        alert("⚠️ 删除失败\n\n请在手机上打开「设置 → 应用 → 本应用 → 所有文件访问权限」，开启后重试。");
+        return;
+      }
+      // 密码错误：重新弹出并提示
+      const pwRow = document.getElementById("passwordRow");
+      pwRow.classList.add("visible");
+      pwErr.textContent = "密码错误，请重新输入";
+      pwErr.classList.add("visible");
+      pwInput.value = "";
+      document.getElementById("confirmMask").classList.add("open");
+      setTimeout(() => pwInput.focus(), 100);
+      return;
+    }
+
+    if (!resp.ok) {
+      // 网络级错误：恢复
+      snapshots.forEach(s => {
+        s.wrap.innerHTML = s.html;
+        s.wrap.style.background = s.bg;
+        s.wrap.style.pointerEvents = s.pe;
+      });
+      paths.forEach(p => selectedPaths.add(p));
+      updateActionBar();
+      alert(`删除请求失败：${resp.status}`);
+      return;
+    }
+
+    const data = await resp.json();
+    if (!data.ok && !data.deleted) {
+      snapshots.forEach(s => {
+        s.wrap.innerHTML = s.html;
+        s.wrap.style.background = s.bg;
+        s.wrap.style.pointerEvents = s.pe;
+      });
+      paths.forEach(p => selectedPaths.add(p));
+      updateActionBar();
+      alert("删除失败：" + (data.error || "未知错误"));
+      return;
+    }
+
+    // 后端报 failed 的图片：恢复显示（文件实际未被删除）
+    if (data.failed && data.failed.length > 0) {
+      data.failed.forEach(f => {
+        const s = snapshots.get(f.path);
+        if (s) {
+          s.wrap.innerHTML = s.html;
+          s.wrap.style.background = s.bg;
+          s.wrap.style.pointerEvents = s.pe;
+          selectedPaths.add(f.path);
+        }
+      });
+      updateActionBar();
+      const firstErr = data.failed[0].error || "权限不足";
+      alert(`${data.failed.length} 张删除失败：${firstErr}`);
+    }
+  } catch (e) {
+    // 网络异常：全部恢复
+    snapshots.forEach(s => {
+      s.wrap.innerHTML = s.html;
+      s.wrap.style.background = s.bg;
+      s.wrap.style.pointerEvents = s.pe;
+    });
+    paths.forEach(p => selectedPaths.add(p));
+    updateActionBar();
+    alert("删除失败：" + e);
+  }
+}
+
+// ── 事件绑定（替代 inline onclick） ──
+document.getElementById("btnDelete").addEventListener("click", onDeleteClick);
+document.getElementById("btnCancel").addEventListener("click", closeConfirm);
+document.getElementById("btnConfirmDel").addEventListener("click", doDelete);
+document.getElementById("confirmMask").addEventListener("click", onMaskClick);
+// 确认面板内点击不关闭弹窗
+document.getElementById("confirmSheet").addEventListener("click", e => e.stopPropagation());
+// 密码框 Enter 键直接触发删除
+document.getElementById("pwInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") doDelete();
+});
+
+// ── SSE 实时推送 ──
+(function initSSE() {
+  let sse = null;
+  let retryTimer = null;
+
+  function connect() {
+    if (sse) { try { sse.close(); } catch(e){} }
+    sse = new EventSource("/api/events");
+
+    sse.onmessage = e => {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (msg.type === "deleted" && Array.isArray(msg.paths)) {
+        msg.paths.forEach(p => markDeleted(p));
+      }
+    };
+
+    sse.onerror = () => {
+      sse.close();
+      // 5 秒后重连
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, 5000);
+    };
+  }
+
+  connect();
+})();
+
+// ── 懒加载 ──
+const lazyObserver = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      const el = entry.target;
+      if (el.dataset.src) {
+        el.src = el.dataset.src;
+        delete el.dataset.src;
+        lazyObserver.unobserve(el);
+      }
+    }
+  });
+}, { rootMargin: "200px" });
+
+// ── 底部哨兵：当前页满 100 后，滚动到底触发下一页 ──
+const sentinel = new IntersectionObserver(entries => {
+  if (entries[0].isIntersecting) fetchBatch();
+}, { rootMargin: "300px" });
+sentinel.observe(loadMore);
+
+// ── 全屏预览 ──
+function openViewer(path) {
+  const viewer  = document.getElementById("viewer");
+  const viewImg = document.getElementById("viewerImg");
+  const loadingEl = document.getElementById("viewerLoading");
+  const dlBtn = document.getElementById("viewerDownload");
+
+  vzReset();
+  viewImg.style.display = "none";
+  loadingEl.style.display = "block";
+  viewer.classList.add("open");
+
+  viewImg.src = `/preview?path=${encodeURIComponent(path)}`;
+  // 下载链接使用 /download 接口（as_attachment），保留原始文件名
+  dlBtn.href = `/download?path=${encodeURIComponent(path)}`;
+  dlBtn.download = path.split('/').pop() || 'photo';
+}
+function onViewerLoad() {
+  document.getElementById("viewerImg").style.display = "block";
+  document.getElementById("viewerLoading").style.display = "none";
+}
+function closeViewer() {
+  const viewer = document.getElementById("viewer");
+  viewer.classList.remove("open");
+  document.getElementById("viewerImg").src = "";
+  vzReset();
+}
+// 点击背景（未缩放时）关闭
+document.getElementById("viewer").addEventListener("click", e => {
+  if (e.target === e.currentTarget && vzScale <= 1) closeViewer();
+});
+
+// ── 捏合缩放 / 平移 ──
+let vzScale = 1;
+const VZ_MAX = 6;
+let vzTx = 0, vzTy = 0;
+let vzLastDist = 0, vzLastMx = 0, vzLastMy = 0;
+let vzLastTapTime = 0;
+
+function vzApplyTransform() {
+  document.getElementById("viewerImg").style.transform =
+    `scale(${vzScale}) translate(${vzTx}px, ${vzTy}px)`;
+}
+
+function vzReset() {
+  vzScale = 1; vzTx = 0; vzTy = 0;
+  const img = document.getElementById("viewerImg");
+  if (img) img.style.transform = "";
+}
+
+function vzClamp() {
+  const img = document.getElementById("viewerImg");
+  const con = document.getElementById("viewerContainer");
+  if (!img || !con) return;
+  const iw = img.offsetWidth, ih = img.offsetHeight;
+  const cw = con.offsetWidth, ch = con.offsetHeight;
+  const maxTx = Math.max(0, (iw * vzScale - cw) / (2 * vzScale));
+  const maxTy = Math.max(0, (ih * vzScale - ch) / (2 * vzScale));
+  vzTx = Math.max(-maxTx, Math.min(maxTx, vzTx));
+  vzTy = Math.max(-maxTy, Math.min(maxTy, vzTy));
+}
+
+function vzDist(a, b) { return Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY); }
+
+const vzContainer = document.getElementById("viewerContainer");
+
+vzContainer.addEventListener("touchstart", e => {
+  const t = e.touches;
+  if (t.length === 2) {
+    vzLastDist = vzDist(t[0], t[1]);
+    vzLastMx = (t[0].clientX + t[1].clientX) / 2;
+    vzLastMy = (t[0].clientY + t[1].clientY) / 2;
+  } else if (t.length === 1) {
+    vzLastMx = t[0].clientX;
+    vzLastMy = t[0].clientY;
+    // 双击重置
+    const now = Date.now();
+    if (now - vzLastTapTime < 280) {
+      vzScale > 1 ? vzReset() : (vzScale = 2.5, vzApplyTransform());
+      vzLastTapTime = 0;
+    } else {
+      vzLastTapTime = now;
+    }
+  }
+  e.preventDefault();
+}, { passive: false });
+
+vzContainer.addEventListener("touchmove", e => {
+  const t = e.touches;
+  if (t.length === 2) {
+    const dist = vzDist(t[0], t[1]);
+    vzScale = Math.max(1, Math.min(VZ_MAX, vzScale * dist / vzLastDist));
+    vzLastDist = dist;
+    const mx = (t[0].clientX + t[1].clientX) / 2;
+    const my = (t[0].clientY + t[1].clientY) / 2;
+    vzTx += (mx - vzLastMx) / vzScale;
+    vzTy += (my - vzLastMy) / vzScale;
+    vzLastMx = mx; vzLastMy = my;
+    vzClamp();
+    vzApplyTransform();
+  } else if (t.length === 1 && vzScale > 1) {
+    vzTx += (t[0].clientX - vzLastMx) / vzScale;
+    vzTy += (t[0].clientY - vzLastMy) / vzScale;
+    vzLastMx = t[0].clientX;
+    vzLastMy = t[0].clientY;
+    vzClamp();
+    vzApplyTransform();
+  }
+  e.preventDefault();
+}, { passive: false });
+
+vzContainer.addEventListener("touchend", e => {
+  if (vzScale < 1) vzReset();
+}, { passive: true });
+
+// 初始加载
+fetchBatch();
+</script>
+</body>
+</html>

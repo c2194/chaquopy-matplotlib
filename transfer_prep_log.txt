@@ -1,0 +1,5 @@
+﻿Audio file count: 99
+Total size: 7.00 GB
+--- device free space (/sdcard) ---
+Filesystem     Size  Used Avail Use% Mounted on
+/dev/fuse       24G  491M   23G   3% /storage/emulated

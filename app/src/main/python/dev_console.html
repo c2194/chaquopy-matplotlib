@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaquopy Dev Console</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+     background:#1e1e2e;color:#cdd6f4;padding:12px}
+h2{margin-bottom:8px;color:#89b4fa}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center}
+.toolbar button,.toolbar label{
+  padding:6px 16px;border:none;border-radius:6px;cursor:pointer;
+  font-size:14px;font-weight:600;color:#1e1e2e}
+.btn-run{background:#a6e3a1}.btn-run:hover{background:#94e298}
+.btn-upload{background:#89b4fa}.btn-upload:hover{background:#74a8f7}
+.btn-clear{background:#f38ba8}.btn-clear:hover{background:#f07090}
+.btn-load{background:#fab387}.btn-load:hover{background:#f8a070}
+select{padding:5px 8px;border-radius:6px;border:1px solid #585b70;
+       background:#313244;color:#cdd6f4;font-size:13px}
+textarea{width:100%;min-height:260px;font-family:"Fira Code",Consolas,"Courier New",monospace;
+  font-size:14px;line-height:1.5;tab-size:4;padding:12px;
+  background:#313244;color:#cdd6f4;border:1px solid #585b70;border-radius:8px;
+  resize:vertical;outline:none}
+textarea:focus{border-color:#89b4fa}
+#output{white-space:pre-wrap;font-family:monospace;font-size:13px;
+  background:#181825;border:1px solid #45475a;border-radius:8px;
+  padding:12px;margin-top:8px;min-height:60px;max-height:400px;overflow:auto}
+.img-area{margin-top:8px;display:flex;flex-wrap:wrap;gap:8px}
+.img-area img{max-width:100%;border:1px solid #585b70;border-radius:6px}
+.status{font-size:12px;color:#a6adc8;margin-top:4px}
+.hidden{display:none}
+#drop-overlay{position:fixed;inset:0;background:rgba(137,180,250,.15);
+  display:none;z-index:999;align-items:center;justify-content:center;
+  font-size:28px;color:#89b4fa;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="drop-overlay">拖放 .py 文件到此处</div>
+<h2>&#x1f40d; Chaquopy Dev Console</h2>
+<div class="toolbar">
+  <button class="btn-run" onclick="runCode()">&#9654; 运行</button>
+  <label class="btn-upload">
+    &#128228; 上传文件
+    <input type="file" accept=".py" id="fileInput" class="hidden" onchange="handleFile(this)">
+  </label>
+  <button class="btn-clear" onclick="clearOutput()">清除输出</button>
+  <select id="savedFiles" onchange="loadSaved()">
+    <option value="">-- 已保存脚本 --</option>
+  </select>
+  <button class="btn-load" onclick="refreshFiles()">刷新列表</button>
+</div>
+<textarea id="code" placeholder="# 在这里写 Python 代码，点击运行 ..."
+          spellcheck="false">import matplotlib.pyplot as plt
+
+plt.figure(figsize=(6, 4))
+plt.plot([1, 2, 3, 4], [1, 4, 2, 3])
+plt.title("Hello from Chaquopy!")
+plt.xlabel("X")
+plt.ylabel("Y")
+print("Plot done!")
+</textarea>
+<div class="status" id="status"></div>
+<div id="output"></div>
+<div class="img-area" id="images"></div>
+
+<script>
+const codeEl  = document.getElementById("code");
+const outEl   = document.getElementById("output");
+const imgEl   = document.getElementById("images");
+const statEl  = document.getElementById("status");
+const selEl   = document.getElementById("savedFiles");
+const params   = new URLSearchParams(window.location.search);
+const apiBase  = (params.get("apiBase") || `${window.location.origin}/api/dev`).replace(/\/$/, "");
+
+function apiUrl(path = "") {
+  return `${apiBase}${path}`;
+}
+
+// Tab key inserts spaces
+codeEl.addEventListener("keydown", e => {
+  if(e.key === "Tab"){
+    e.preventDefault();
+    const s = codeEl.selectionStart, end = codeEl.selectionEnd;
+    codeEl.value = codeEl.value.substring(0,s) + "    " + codeEl.value.substring(end);
+    codeEl.selectionStart = codeEl.selectionEnd = s + 4;
+  }
+});
+
+// Ctrl+Enter to run
+codeEl.addEventListener("keydown", e => {
+  if((e.ctrlKey || e.metaKey) && e.key === "Enter"){ e.preventDefault(); runCode(); }
+});
+
+async function runCode(){
+  const code = codeEl.value;
+  if(!code.trim()){ outEl.textContent = "(empty)"; return; }
+  statEl.textContent = "⏳ 正在执行 ...";
+  outEl.textContent = "";
+  imgEl.innerHTML = "";
+  try{
+    const resp = await fetch(apiUrl("/exec"), {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({code})
+    });
+    const r = await resp.json();
+    let txt = "";
+    if(r.stdout) txt += r.stdout;
+    if(r.stderr) txt += "\n[stderr]\n" + r.stderr;
+    if(r.error)  txt += "\n[ERROR]\n" + r.error;
+    outEl.textContent = txt || "(no output)";
+    if(r.images && r.images.length){
+      r.images.forEach(b64 => {
+        const img = document.createElement("img");
+        img.src = "data:image/png;base64," + b64;
+        imgEl.appendChild(img);
+      });
+    }
+    statEl.textContent = r.ok
+      ? `✅ 完成 (${r.elapsed_s}s)`
+      : `❌ 出错 (${r.elapsed_s}s)`;
+  }catch(e){
+    outEl.textContent = "Fetch error: " + e;
+    statEl.textContent = "❌ 网络错误";
+  }
+}
+
+function handleFile(input){
+  const file = input.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => { codeEl.value = reader.result; };
+  reader.readAsText(file);
+  input.value = "";
+}
+
+function clearOutput(){ outEl.textContent = ""; imgEl.innerHTML = ""; statEl.textContent = ""; }
+
+async function refreshFiles(){
+  try{
+    const r = await (await fetch(apiUrl("/files"))).json();
+    selEl.innerHTML = '<option value="">-- 已保存脚本 --</option>';
+    (r.files||[]).forEach(f => {
+      const o = document.createElement("option"); o.value=f; o.textContent=f;
+      selEl.appendChild(o);
+    });
+  }catch(e){ alert("刷新失败: "+e); }
+}
+
+async function loadSaved(){
+  const name = selEl.value;
+  if(!name) return;
+  try{
+    const r = await (await fetch(apiUrl("/files/") + encodeURIComponent(name))).json();
+    if(r.ok) codeEl.value = r.content;
+    else alert(r.error);
+  }catch(e){ alert("加载失败: "+e); }
+}
+
+refreshFiles();
+
+// Drag & drop .py files
+document.addEventListener("dragover", e => {
+  e.preventDefault();
+  document.getElementById("drop-overlay").style.display = "flex";
+});
+document.addEventListener("dragleave", e => {
+  if(e.relatedTarget) return;
+  document.getElementById("drop-overlay").style.display = "none";
+});
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  document.getElementById("drop-overlay").style.display = "none";
+  const file = e.dataTransfer.files[0];
+  if(file){
+    const reader = new FileReader();
+    reader.onload = () => { codeEl.value = reader.result; };
+    reader.readAsText(file);
+  }
+});
+</script>
+</body>
+</html>

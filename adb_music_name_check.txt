@@ -1,0 +1,6 @@
+﻿--- ls /sdcard/Music ---
+27.涓
+--- ls -b /sdcard/Music ---
+27.涓璡346
+--- hex names under /sdcard/Music ---
+|: no closing quote

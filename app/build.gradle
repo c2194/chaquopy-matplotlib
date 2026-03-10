@@ -18,7 +18,7 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
+            abiFilters "arm64-v8a"
         }
     }
 
@@ -37,10 +37,26 @@ android {
     }
 }
 
+// Use a machine-local property for the build Python to avoid hardcoding paths.
+def buildPythonPath = project.findProperty("chaquopy.build.python")
+if (!buildPythonPath) {
+    def localProps = new Properties()
+    def localPropsFile = rootProject.file("local.properties")
+    if (localPropsFile.exists()) {
+        localPropsFile.withInputStream { localProps.load(it) }
+        buildPythonPath = localProps.getProperty("chaquopy.build.python")
+    }
+}
+
 chaquopy {
     defaultConfig {
+        if (buildPythonPath) {
+            buildPython buildPythonPath
+        }
         pip {
             install "matplotlib"
+            install "flask"
+            install "Pillow"
         }
     }
 }
